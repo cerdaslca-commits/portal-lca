@@ -184,6 +184,16 @@ function publicStats() {
   return { online: onlineCount(), hari_ini: { uv: T.uv, pv: T.pv }, kemarin: { uv: Y.uv, pv: Y.pv }, bulan_ini: sumDays(m, t), total: sumDays('0000', '9999'), sejak: ST.mulai || t };
 }
 
+/* ---------- konten (Admin › Konten: foto, video, dokumen, tautan) ---------- */
+// Berkas & data posting di KONTEN_DIR (volume Railway, mis. /data/konten). Lihat konten.js.
+const KONTEN_DIR = (() => {
+  const d = process.env.KONTEN_DIR || path.join(DATA, 'konten');
+  try { fs.mkdirSync(d, { recursive: true }); fs.accessSync(d, fs.constants.W_OK); return d; }
+  catch (e) { const f = path.join(DATA, 'konten'); console.warn('KONTEN_DIR tidak dapat ditulis, memakai', f); return f; }
+})();
+const konten = require('./konten')({ dataDir: KONTEN_DIR, isAdmin });
+const KONTEN_RUTE = /^\/(api\/konten$|api\/admin\/konten(\/|$)|api\/admin\/unggah$|unggahan\/|konten-portal\.js$)/;
+
 /* ---------- API ---------- */
 async function api(req, res, url) {
   const p = url.pathname, m = req.method;
@@ -454,6 +464,7 @@ function serveOldPortal(req, res, rel) {
         const tail = BRIDGE.replace('<script src="/share-bar.js" defer></script>', `<script src="/shell.js?v=${v}" defer></script><script src="/share-bar.js?v=${v}" defer></script><script src="/asmaul-husna.js?v=${v}" defer></script>`);
         html = i > -1 ? html.slice(0, i) + tail + '\n' + html.slice(i) : html + tail;
       }
+      if (html.indexOf('konten-portal.js') < 0) { const j = html.lastIndexOf('</html>'); html = j > -1 ? html.slice(0, j) + konten.tagPortal + '\n' + html.slice(j) : html + konten.tagPortal; }
       legacyCache.key = baseKey; legacyCache.html = html;
     }
     const p = (rel || '/').replace(/\/+$/, '') || '/';
@@ -524,7 +535,7 @@ function serveFile(req, res, file, status) {
   });
 }
 
-http.createServer((req, res) => {const host = (req.headers.host || '').split(':')[0].toLowerCase();
+http.createServer(async (req, res) => {const host = (req.headers.host || '').split(':')[0].toLowerCase();
 const keepHosts = ['cerdaslca.org', 'portal-lca-production.up.railway.app', 'localhost', '127.0.0.1'];
 if (!keepHosts.includes(host)) {
   res.writeHead(301, { Location: 'https://cerdaslca.org' + req.url });
@@ -533,6 +544,7 @@ if (!keepHosts.includes(host)) {
 }
   let url; try { url = new URL(req.url, 'http://x'); } catch (e) { return send(res, 400, 'Bad request'); }
   if (url.pathname === '/health') return send(res, 200, 'ok');
+  if (KONTEN_RUTE.test(url.pathname) && await konten(req, res)) return;
   if (url.pathname.startsWith('/api/')) return api(req, res, url).catch(e => { console.error(e); json(res, 500, { ok: false, error: 'Terjadi kesalahan server.' }); });
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
   let rel; try { rel = decodeURIComponent(url.pathname); } catch (e) { return send(res, 400, 'Bad request'); }
@@ -555,4 +567,4 @@ if (!keepHosts.includes(host)) {
       serveOldPortal(req, res, rel);
     });
   });
-}).listen(PORT, () => console.log('Portal LCA di port', PORT, '| desain baru:', HAS_WEB ? WEB : 'TIDAK ADA', '| data:', FILE, '| admin:', ADMIN_PW ? 'aktif' : 'BELUM aktif'));
+}).listen(PORT, () => console.log('Portal LCA di port', PORT, '| desain baru:', HAS_WEB ? WEB : 'TIDAK ADA', '| data:', FILE, '| konten:', KONTEN_DIR, '| admin:', ADMIN_PW ? 'aktif' : 'BELUM aktif'));
